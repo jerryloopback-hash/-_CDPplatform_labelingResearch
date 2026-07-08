@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CDP 用户标签方法研究</title>
+<style>
+:root{
+  --bg:#FAFAF7;         /* 米白底 */
+  --ink:#1A1A1A;        /* 墨黑字 */
+  --accent:#1A3A6B;     /* 藏蓝强调 */
+  --accent-soft:#E7ECF3;/* 藏蓝淡背景 */
+  --muted:#6E6A62;      /* 次要灰 */
+  --line:#D6D1C7;       /* 发丝分隔线 */
+  --line-strong:#B7B0A3;
+  --serif:"Songti SC","Noto Serif SC","Source Han Serif SC","Source Han Serif CN",STSong,SimSun,Georgia,serif;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+html,body{height:100%;background:#111;overflow:hidden;font-family:var(--serif);}
+/* ---- 舞台：1280x720 等比缩放，真·PPT 观感 ---- */
+#viewport{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0e0e0e;}
+#stage{width:1280px;height:720px;background:var(--bg);color:var(--ink);position:relative;
+  transform-origin:center center;box-shadow:0 12px 60px rgba(0,0,0,.5);overflow:hidden;}
+.slide{position:absolute;inset:0;padding:64px 76px 70px;display:none;flex-direction:column;}
+.slide.active{display:flex;}
+/* ---- 顶部进度条 ---- */
+#progress{position:absolute;top:0;left:0;height:4px;background:var(--accent);width:0;z-index:40;transition:width .35s ease;}
+/* ---- 页眉 kicker + 页码 ---- */
+.kicker{font-size:15px;letter-spacing:.22em;color:var(--accent);text-transform:uppercase;font-weight:700;}
+.pageno{position:absolute;right:40px;bottom:26px;font-size:14px;color:var(--muted);letter-spacing:.14em;z-index:30;}
+.foot{position:absolute;left:76px;bottom:26px;font-size:13px;color:var(--muted);letter-spacing:.06em;z-index:30;}
+/* ---- 通用排版 ---- */
+h1.title{font-size:60px;line-height:1.18;font-weight:700;letter-spacing:.01em;}
+h2.head{font-size:34px;font-weight:700;line-height:1.25;margin-top:6px;}
+.head .en{font-size:19px;color:var(--muted);font-weight:400;margin-left:12px;letter-spacing:.04em;}
+.rule{height:3px;width:64px;background:var(--accent);margin:14px 0 20px;}
+.lead{font-size:19px;line-height:1.55;color:var(--ink);}
+.lead b,.hl{color:var(--accent);font-weight:700;}
+.muted{color:var(--muted);}
+.small{font-size:15px;line-height:1.5;}
+/* ---- 关键结论条 ---- */
+.keybar{background:var(--accent-soft);border-left:5px solid var(--accent);padding:12px 18px;
+  font-size:18px;line-height:1.5;border-radius:0 4px 4px 0;}
+.keybar b{color:var(--accent);}
+/* ---- 网格/卡片 ---- */
+.grid{display:grid;gap:16px;}
+.g2{grid-template-columns:1fr 1fr;}
+.g3{grid-template-columns:1fr 1fr 1fr;}
+.g4{grid-template-columns:repeat(4,1fr);}
+.card{border:1px solid var(--line);border-radius:6px;padding:16px 18px;background:#fff;}
+.card h3{font-size:19px;color:var(--accent);font-weight:700;margin-bottom:8px;display:flex;align-items:baseline;gap:8px;}
+.card h3 .num{font-size:14px;color:#fff;background:var(--accent);border-radius:4px;padding:1px 8px;font-weight:700;}
+.card p{font-size:15.5px;line-height:1.5;}
+.card .exlabel{display:inline-block;font-size:12.5px;color:var(--accent);font-weight:700;letter-spacing:.08em;margin-top:8px;}
+/* ---- 表格 ---- */
+table{border-collapse:collapse;width:100%;font-size:15px;}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);line-height:1.4;vertical-align:top;}
+th{color:var(--accent);font-weight:700;border-bottom:2px solid var(--line-strong);font-size:14.5px;letter-spacing:.03em;}
+tr:last-child td{border-bottom:none;}
+td .tag{color:var(--accent);font-weight:700;}
+table.zebra tbody tr:nth-child(even){background:#F3F1EB;}
+/* ---- 目录 ---- */
+.toc{display:grid;grid-template-columns:1fr 1fr;gap:14px 46px;margin-top:8px;}
+.toc-item{display:flex;align-items:baseline;gap:14px;padding:10px 0;border-bottom:1px solid var(--line);}
+.toc-item .idx{font-size:22px;color:var(--accent);font-weight:700;min-width:34px;}
+.toc-item .t{font-size:19px;}
+.toc-item .t small{display:block;font-size:13.5px;color:var(--muted);margin-top:2px;letter-spacing:.03em;}
+/* ---- 流程链 (定位) ---- */
+.flow{display:flex;align-items:stretch;gap:0;margin:6px 0;}
+.flow .node{flex:1;text-align:center;padding:14px 8px;border:1.5px solid var(--line-strong);border-radius:6px;background:#fff;position:relative;}
+.flow .node.hl{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 4px 14px rgba(26,58,107,.3);}
+.flow .node .n-t{font-size:18px;font-weight:700;}
+.flow .node .n-d{font-size:12.5px;color:var(--muted);margin-top:4px;line-height:1.35;}
+.flow .node.hl .n-d{color:#D7E0EE;}
+.flow .arrow{align-self:center;color:var(--accent);font-size:24px;padding:0 8px;font-weight:700;}
+/* ---- 两轴地图 ---- */
+.map{position:relative;border-left:2px solid var(--line-strong);border-bottom:2px solid var(--line-strong);
+  height:322px;margin:10px 30px 6px 44px;}
+.map .ylab{position:absolute;left:-40px;top:50%;transform:rotate(-90deg);transform-origin:left;
+  font-size:13px;color:var(--muted);letter-spacing:.1em;white-space:nowrap;}
+.map .xlab{position:absolute;bottom:-26px;width:100%;text-align:center;font-size:13px;color:var(--muted);letter-spacing:.1em;}
+.map .mnode{position:absolute;background:#fff;border:1.5px solid var(--accent);border-radius:6px;
+  padding:7px 10px;width:184px;transform:translate(-50%,-50%);}
+.map .mnode .mt{font-size:15px;font-weight:700;color:var(--accent);}
+.map .mnode .md{font-size:12px;color:var(--muted);line-height:1.3;margin-top:2px;}
+.map .rowlab{position:absolute;left:6px;font-size:12px;color:var(--line-strong);letter-spacing:.08em;}
+/* ---- 金字塔 (三层加工) ---- */
+.pyr{display:flex;flex-direction:column;align-items:center;gap:6px;margin:8px 0;}
+.pyr .layer{color:#fff;border-radius:5px;padding:12px 16px;text-align:center;position:relative;}
+.pyr .l1{width:52%;background:var(--accent);}
+.pyr .l2{width:74%;background:#3d6091;}
+.pyr .l3{width:96%;background:#7d97ba;color:#12233b;}
+.pyr .layer .lt{font-size:18px;font-weight:700;}
+.pyr .layer .ld{font-size:13px;opacity:.92;margin-top:2px;}
+/* ---- 步骤条 ---- */
+.steps{display:flex;gap:14px;margin:6px 0;}
+.step{flex:1;border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:0 0 6px 6px;padding:12px 14px;background:#fff;}
+.step .sn{font-size:13px;color:var(--accent);font-weight:700;letter-spacing:.08em;}
+.step .sh{font-size:16.5px;font-weight:700;margin:3px 0 5px;}
+.step p{font-size:14px;line-height:1.45;color:var(--ink);}
+/* ---- 代码/公式框 ---- */
+.mono{font-family:"Cascadia Code",Consolas,"Courier New",monospace;background:#F1EEE7;border:1px solid var(--line);
+  border-radius:5px;padding:10px 14px;font-size:14.5px;line-height:1.6;white-space:pre;overflow:auto;}
+.mono .hl{color:var(--accent);font-weight:700;}
+/* ---- 向量拼接示意 ---- */
+.vecrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-family:Consolas,monospace;font-size:14px;margin:5px 0;}
+.chip{border:1px solid var(--line-strong);border-radius:4px;padding:4px 9px;background:#fff;font-size:13.5px;}
+.chip.v{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700;}
+/* ---- 两栏内容 ---- */
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:26px;flex:1;min-height:0;}
+.cols.w6040{grid-template-columns:1.4fr 1fr;}
+.blockh{font-size:17px;font-weight:700;color:var(--accent);margin:2px 0 8px;padding-bottom:5px;border-bottom:2px solid var(--line-strong);}
+ul.clean{list-style:none;}
+ul.clean li{font-size:16px;line-height:1.5;padding-left:20px;position:relative;margin-bottom:7px;}
+ul.clean li::before{content:"▪";color:var(--accent);position:absolute;left:0;font-size:15px;}
+ul.clean li b{color:var(--accent);}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;}
+.pill{background:var(--accent-soft);color:var(--accent);border-radius:20px;padding:4px 13px;font-size:14px;font-weight:700;}
+.limit{font-size:14.5px;color:var(--muted);line-height:1.45;margin-top:auto;padding-top:10px;}
+.limit b{color:#8a5a2b;}
+/* ---- 标题页 ---- */
+#s-title{justify-content:center;padding-left:90px;}
+#s-title .eyebrow{font-size:17px;letter-spacing:.3em;color:var(--accent);font-weight:700;margin-bottom:22px;}
+#s-title .sub{font-size:24px;color:var(--muted);margin-top:26px;line-height:1.5;}
+#s-title .metaline{margin-top:44px;font-size:16px;color:var(--muted);letter-spacing:.05em;border-top:1px solid var(--line);padding-top:18px;width:560px;}
+#s-title .bgnum{position:absolute;right:-10px;bottom:-60px;font-size:340px;font-weight:700;color:#F0EDE5;z-index:0;line-height:1;font-family:Georgia,serif;}
+#s-title>*{position:relative;z-index:1;}
+/* section divider chip */
+.methbadge{display:inline-flex;align-items:center;gap:10px;font-size:15px;color:var(--muted);letter-spacing:.05em;}
+.methbadge .depth{background:var(--accent);color:#fff;font-size:12px;padding:2px 9px;border-radius:4px;font-weight:700;letter-spacing:.06em;}
+.methbadge .ovw{background:#E7ECF3;color:var(--accent);font-size:12px;padding:2px 9px;border-radius:4px;font-weight:700;letter-spacing:.06em;}
+/* nav hint */
+#hint{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);color:#888;font-size:12.5px;
+  font-family:var(--serif);letter-spacing:.08em;z-index:50;}
+</style>
+</head>
+<body>
+<div id="viewport">
+  <div id="stage">
+    <div id="progress"></div>
+    <!-- ============ P1 标题 ============ -->
+    <section class="slide active" id="s-title">
+      <div class="bgnum">CDP</div>
+      <div class="eyebrow">佳兆业企业项目 · 客户数据平台</div>
+      <h1 class="title">CDP 用户标签<br>方法研究</h1>
+      <div class="sub">从多源数据到可运营资产 —— 打标签的方法、场景与新范式</div>
+      <div class="metaline">研究范围：六大打标签方法 · 场景标签设计 · 用户表征学习（User Embedding）<br>汇报日期：2026 年 7 月</div>
+      <div class="foot">佳兆业 CDP · 打标签算法探索</div>
+    </section>
+
+    <!-- ============ P2 目录 ============ -->
+    <section class="slide">
+      <div class="kicker">Contents</div>
+      <h2 class="head">目录</h2>
+      <div class="rule"></div>
+      <div class="toc">
+        <div class="toc-item"><span class="idx">01</span><span class="t">标签在项目中的位置<small>多源数据 → OneID → 标签 → 分群 → 运营</small></span></div>
+        <div class="toc-item"><span class="idx">02</span><span class="t">六大类打标签方法<small>规则 / 统计RFM / 聚类 / 监督 / 序列 / NLP大模型</small></span></div>
+        <div class="toc-item"><span class="idx">03</span><span class="t">标签体系设计：三种分类<small>内容维度 · 加工层级 · 治理属性</small></span></div>
+        <div class="toc-item"><span class="idx">04</span><span class="t">四大场景标签设计<small>物业 · 商业 · 文旅 · 跨业态</small></span></div>
+        <div class="toc-item"><span class="idx">05</span><span class="t">新范式：用户表征学习<small>不打标签，把用户编码成向量</small></span></div>
+        <div class="toc-item"><span class="idx">—</span><span class="t muted">贯穿主线：One ID 是标签与跨业态价值的地基</small></span></div>
+      </div>
+      <div class="pageno">02 / 16</div>
+    </section>
+
+    <!-- ============ P3 标签在项目中的位置 ============ -->
+    <section class="slide">
+      <div class="kicker">01 · Positioning</div>
+      <h2 class="head">标签在整个项目环节中的位置</h2>
+      <div class="rule"></div>
+      <div class="keybar"><b>打标签的本质</b>：把一个用户映射到一组<b>有业务含义的属性</b>上。原始数据（"3月5日消费218元"）不能直接驱动运营，只有加工成标签（"高频到访""价格敏感"）后，业务才能圈人、触达、干预。</div>
+      <div class="flow" style="margin-top:26px;">
+        <div class="node"><div class="n-t">多源原始数据</div><div class="n-d">缴费/工单/消费<br>到访/购票/文本</div></div>
+        <div class="arrow">→</div>
+        <div class="node"><div class="n-t">OneID 身份打通</div><div class="n-d">各业态记录<br>归并到一个人</div></div>
+        <div class="arrow">→</div>
+        <div class="node hl"><div class="n-t">【 打标签 】</div><div class="n-d">映射到有业务<br>含义的属性</div></div>
+        <div class="arrow">→</div>
+        <div class="node"><div class="n-t">用户分群</div><div class="n-d">圈人群<br>做画像</div></div>
+        <div class="arrow">→</div>
+        <div class="node"><div class="n-t">运营应用</div><div class="n-d">营销/客服<br>风控/招商</div></div>
+      </div>
+      <div class="grid g3" style="margin-top:30px;">
+        <div class="card"><h3>承上</h3><p>标签消费 OneID 打通后的统一数据；<b>没有 OneID，跨业态标签无原料可算</b>。</p></div>
+        <div class="card"><h3>启下</h3><p>标签是分群与运营的<b>输入</b>；分群圈出人群包，运营据此发券、预警、邀约。</p></div>
+        <div class="card"><h3>本次研究定位</h3><p>聚焦<b>标签方法与场景</b>，不进入推荐算法（召回/排序/CTR）链路。</p></div>
+      </div>
+      <div class="pageno">03 / 16</div>
+    </section>
+
+    <!-- ============ P4 人工规则 ============ -->
+    <section class="slide">
+      <div class="methbadge"><span>02 · 六大方法 1/6</span><span class="ovw">概览</span></div>
+      <h2 class="head">人工规则标签<span class="en">Rule-based</span></h2>
+      <div class="rule"></div>
+      <div class="cols w6040">
+        <div>
+          <div class="blockh">核心原理</div>
+          <p class="lead">业务专家凭经验定义条件，用户命中即打标 —— 一种<b>显式知识表示</b>，人看得懂、可审计、可追责。</p>
+          <div class="mono" style="margin:12px 0;">IF  近180天报修 ≥ 3  <span class="hl">AND</span>  投诉 ≥ 1
+<span class="hl">THEN</span> 打标签 = 高服务需求业主</div>
+          <ul class="clean">
+            <li><b>冲突消解</b>：优先级 / 首次命中 / 最佳命中三种裁决</li>
+            <li><b>决策树 = 自动化的规则</b>：规则是"人写的树"，决策树是"数据写的规则"</li>
+            <li>也可<b>从数据挖规则</b>：关联规则(Apriori)、决策树归纳(C4.5)</li>
+          </ul>
+        </div>
+        <div style="display:flex;flex-direction:column;">
+          <div class="blockh">文商旅 + 物业举例</div>
+          <table>
+            <tr><th>场景</th><th>规则 → 标签</th></tr>
+            <tr><td>物业</td><td>近180天报修≥3且投诉≥1 → <span class="tag">高服务需求业主</span></td></tr>
+            <tr><td>商业</td><td>近90天到访≥5次 → <span class="tag">高频到访用户</span></td></tr>
+            <tr><td>文旅</td><td>一年购景区/酒店≥2次 → <span class="tag">复游用户</span></td></tr>
+            <tr><td>联动</td><td>商场消费高+文旅浏览多 → <span class="tag">跨业态活跃</span></td></tr>
+          </table>
+          <div class="limit"><b>适用</b>：CDP 早期打底，可解释、免模型、能快速落地。<br><b>局限</b>：依赖专家经验，规则多则冲突过时，阈值靠拍脑袋。</div>
+        </div>
+      </div>
+      <div class="pageno">04 / 16</div>
+    </section>
+
+    <!-- ============ P5 统计 / RFM ============ -->
+    <section class="slide">
+      <div class="methbadge"><span>02 · 六大方法 2/6</span><span class="depth">深挖</span></div>
+      <h2 class="head">统计指标标签 / RFM<span class="en">Statistical · RFM</span></h2>
+      <div class="rule"></div>
+      <div class="cols w6040">
+        <div>
+          <div class="blockh">核心原理：三指标 → 分箱 → 分层</div>
+          <p class="lead">只问三个朴素问题：用户<b>最近</b>来过没(R)、来得<b>频不频</b>(F)、贡献的<b>价值</b>高不高(M)。<span class="muted small">注意 R 越小越好，打分要反向。</span></p>
+          <div class="mono" style="margin:10px 0;">历史行为 → 计算 R/F/M → <span class="hl">分箱打分(1–5)</span> → 组合分层 → 标签</div>
+          <ul class="clean">
+            <li><b>分箱是关键</b>：分位数分箱(人数均衡) vs 固定阈值(跨期可比)</li>
+            <li><b>变体</b>：加权 RFM、扩展 +L(关系时长，物业尤适)/+E(互动度)</li>
+            <li><b>RFM 本身就是特征工程</b>：可直接喂给聚类/监督学习</li>
+          </ul>
+        </div>
+        <div style="display:flex;flex-direction:column;">
+          <div class="blockh">场景迁移举例</div>
+          <table>
+            <tr><th>场景</th><th>R / F / M</th><th>标签</th></tr>
+            <tr><td>商业</td><td>最近消费 / 次数 / 金额</td><td class="tag">高价值会员</td></tr>
+            <tr><td>文旅</td><td>最近购票 / 入住次数 / 客单价</td><td class="tag">高客单游客</td></tr>
+            <tr><td>物业</td><td>最近互动 / 报修缴费次数 / 物业费</td><td class="tag">活跃业主</td></tr>
+          </table>
+          <div class="keybar" style="margin-top:14px;font-size:15px;">5×5×5 组合常收敛成约 <b>11 个命名分群</b>：冠军、忠诚、新客、流失风险…</div>
+          <div class="limit"><b>局限</b>：只说"发生了什么"、不解释"为什么"；受窗口与淡旺季影响 —— <b>文旅须按"年"设窗口</b>，否则误判沉睡。</div>
+        </div>
+      </div>
+      <div class="pageno">05 / 16</div>
+    </section>
+
+    <!-- ============ P6 聚类分群 ============ -->
+    <section class="slide">
+      <div class="methbadge"><span>02 · 六大方法 3/6</span><span class="depth">深挖</span></div>
+      <h2 class="head">分群 / 聚类标签<span class="en">Clustering · 无监督</span></h2>
+      <div class="rule"></div>
+      <p class="lead" style="margin-bottom:14px;">不先规定用户属于哪类，而让数据自己显示谁更相似。目标：<b>类内相似、类间分开</b>。算法只给"第1组、第2组"，<b>最终需业务看特征命名</b> —— 它是探索工具，不是判决工具。</p>
+      <table class="zebra" style="margin-bottom:12px;">
+        <tr><th>算法</th><th>核心思想</th><th>预设K?</th><th>簇形状</th><th>识别噪声</th><th>软/硬</th></tr>
+        <tr><td class="tag">K-means</td><td>最小化到中心距离平方和</td><td>需要</td><td>球形凸簇</td><td>否</td><td>硬</td></tr>
+        <tr><td class="tag">层次聚类</td><td>逐步合并/分裂，切树得簇</td><td>不需</td><td>较灵活</td><td>否</td><td>硬</td></tr>
+        <tr><td class="tag">DBSCAN</td><td>基于密度可达性扩展</td><td>不需</td><td><b>任意形状</b></td><td><b>是</b></td><td>硬</td></tr>
+        <tr><td class="tag">GMM</td><td>每簇一个高斯，EM 求解</td><td>需要</td><td>椭圆</td><td>否</td><td><b>软(概率)</b></td></tr>
+      </table>
+      <div class="cols" style="flex:none;">
+        <div>
+          <div class="blockh">选 K 与高维</div>
+          <ul class="clean">
+            <li><b>选 K</b>：肘部法则、轮廓系数 Silhouette、GMM 用 BIC</li>
+            <li><b>高维灾难</b>：距离趋同 → 先 PCA/UMAP 降维再聚类</li>
+          </ul>
+        </div>
+        <div>
+          <div class="blockh">举例：跨业态天然人群</div>
+          <p class="small">商场频繁+活动高+物业互动少 → <span class="tag">商业活跃客群</span>；文旅购票频繁+亲子浏览多 → <span class="tag">亲子文旅客群</span>；三业态皆活跃 → <span class="tag">跨业态高价值</span></p>
+        </div>
+      </div>
+      <div class="limit" style="margin-top:6px;"><b>价值</b>：发现人工规则难察觉的隐藏人群，尤其"跨业态人群"结构。<b>局限</b>：结果无语义须命名；无监督评估本身就难。</div>
+      <div class="pageno">06 / 16</div>
+    </section>
+
+    <!-- ============ P7 监督学习 ============ -->
+    <section class="slide">
+      <div class="methbadge"><span>02 · 六大方法 4/6</span><span class="depth">深挖</span></div>
+      <h2 class="head">监督学习预测标签<span class="en">Supervised · 面向未来</span></h2>
+      <div class="rule"></div>
+      <p class="lead" style="margin-bottom:12px;">在<b>已有历史结果</b>上学规律，预测新用户的未来状态。<span class="muted small">前提：必须有可靠的历史标签（谁后来流失了、谁投诉了）。</span></p>
+      <div class="cols w6040">
+        <div>
+          <div class="blockh">模型家族：可解释性 ↔ 性能</div>
+          <table>
+            <tr><th>家族</th><th>可解释</th><th>拟合力</th><th>适合</th></tr>
+            <tr><td class="tag">逻辑回归</td><td>高</td><td>较弱</td><td>需向监管解释、金融评分卡</td></tr>
+            <tr><td class="tag">决策树</td><td>高</td><td>中</td><td>可视化规则、快速沟通</td></tr>
+            <tr><td class="tag">GBDT</td><td>中</td><td><b>强</b></td><td>流失/投诉/复游主力</td></tr>
+            <tr><td class="tag">神经网络</td><td>低</td><td>很强</td><td>文本/图像/长序列输入</td></tr>
+          </table>
+          <div class="keybar" style="margin-top:12px;font-size:15px;">选型：要解释/合规 → 逻辑回归·树；要精度/结构化 → <b>GBDT</b>；输入复杂+数据足 → 神经网络。</div>
+        </div>
+        <div style="display:flex;flex-direction:column;">
+          <div class="blockh">举例与两个坑</div>
+          <table>
+            <tr><th>历史结果</th><th>预测标签</th></tr>
+            <tr><td>是否发生投诉</td><td class="tag">投诉风险 高/中/低</td></tr>
+            <tr><td>90天未消费</td><td class="tag">流失风险会员</td></tr>
+            <tr><td>是否再次购票</td><td class="tag">复游倾向用户</td></tr>
+          </table>
+          <div class="limit" style="margin-top:14px;">
+          <b>坑一 · 类别不平衡</b>：正例稀有时"准确率"会骗人 → 看召回/F1/AUC-PR。<br>
+          <b>坑二 · 冷启动</b>：新用户无历史 → 先用规则/RFM 兜底。<br>
+          <b>定位</b>：门槛最高，宜作后续能力，规则/RFM 打好基础后引入。</div>
+        </div>
+      </div>
+      <div class="pageno">07 / 16</div>
+    </section>
+
+    <!-- ============ P8 序列行为 ============ -->
+    <section class="slide">
+      <div class="methbadge"><span>02 · 六大方法 5/6</span><span class="ovw">概览</span></div>
+      <h2 class="head">序列行为标签<span class="en">Sequential · 用户旅程</span></h2>
+      <div class="rule"></div>
+      <p class="lead" style="margin-bottom:14px;">前几类把用户看成静态画像，序列标签关注<b>行为的先后顺序</b> —— 描述"用户正处在旅程的哪个阶段"。同样浏览文旅产品，只看首页 vs 浏览→收藏→分享→下单，意向天差地别。</p>
+      <div class="steps" style="margin-bottom:16px;">
+        <div class="step"><div class="sn">由浅入深 ①</div><div class="sh">马尔可夫链</div><p>下一步只取决于当前状态，用转移概率 P(s'|s) 描述</p></div>
+        <div class="step"><div class="sn">②</div><div class="sh">隐马尔可夫 HMM</div><p>区分可观察行为与隐藏状态（犹豫/高意向）</p></div>
+        <div class="step"><div class="sn">③</div><div class="sh">深度序列模型</div><p>RNN / LSTM / Transformer 学更长复杂依赖</p></div>
+        <div class="step"><div class="sn">④</div><div class="sh">序列模式挖掘</div><p>PrefixSpan 从海量路径找高频行为序列</p></div>
+      </div>
+      <div class="cols" style="flex:none;">
+        <div>
+          <div class="blockh">举例</div>
+          <p class="small">文旅：浏览亲子活动→收藏→分享→购票 = <span class="tag">亲子高意向</span><br>
+          地产：浏览项目→咨询→预约到访 = <span class="tag">高意向潜客</span><br>
+          物业：报修→催单→投诉→再报修 = <span class="tag">高不满风险</span></p>
+        </div>
+        <div>
+          <div class="blockh">边界与局限</div>
+          <p class="small"><b>与推荐的边界</b>：序列标签关注"用户处于什么状态"，推荐关注"下一步推什么" —— 本研究只涉前者。<br><b>局限</b>：依赖完整埋点与时间记录。</p>
+        </div>
+      </div>
+      <div class="pageno">08 / 16</div>
+    </section>
+
+    <!-- ============ P9 NLP / 大模型 ============ -->
+    <section class="slide">
+      <div class="methbadge"><span>02 · 六大方法 6/6</span><span class="ovw">概览 · 前沿亮点</span></div>
+      <h2 class="head">NLP / 大模型标签<span class="en">NLP · LLM</span></h2>
+      <div class="rule"></div>
+      <p class="lead" style="margin-bottom:14px;">前几类依赖结构化数据；但工单、客服对话、投诉、评价里大量信息是<b>文本</b>。价值在于：从用户"<b>说了什么</b>"中提取需求、情绪、意图。<span class="muted small">"电梯又坏了，第三次了" → 电梯问题+负面情绪+投诉风险。</span></p>
+      <div class="cols w6040">
+        <div>
+          <div class="blockh">四条脉络 + 分工</div>
+          <ul class="clean">
+            <li><b>文本分类</b>：工单/评价归入预设类别</li>
+            <li><b>信息抽取</b>：抽实体、事件、关系</li>
+            <li><b>表示学习</b>：文本转向量作下游特征</li>
+            <li><b>大模型标签</b>：生成候选标签/解释/初始标注</li>
+          </ul>
+          <div class="keybar" style="margin-top:12px;font-size:15px;">原则：大模型宜作<b>"候选标签生成器 / 弱监督标注器"</b>，不宜无校验直接作最终标签（会幻觉）。</div>
+        </div>
+        <div style="display:flex;flex-direction:column;">
+          <div class="blockh">举例</div>
+          <table>
+            <tr><th>文本</th><th>可能标签</th></tr>
+            <tr><td>"电梯又坏了，第三次了"</td><td class="tag">高投诉风险</td></tr>
+            <tr><td>"停车费太贵了"</td><td class="tag">价格敏感</td></tr>
+            <tr><td>"有适合小朋友的周末活动吗"</td><td class="tag">亲子需求</td></tr>
+            <tr><td>"想了解附近商铺出租"</td><td class="tag">商业租赁潜客</td></tr>
+          </table>
+          <div class="limit" style="margin-top:12px;"><b>价值</b>：行为数据说"做了什么"，文本说"为什么" —— 直接呼应未来 <b>AI 客服</b>规划。<b>局限</b>：文本含糊、隐私合规、幻觉，宜作软/候选标签。</div>
+        </div>
+      </div>
+      <div class="pageno">09 / 16</div>
+    </section>
+
+    <!-- ============ P10 标签设计：三种分类 ============ -->
+    <section class="slide">
+      <div class="kicker">03 · Taxonomy</div>
+      <h2 class="head">标签体系设计：三种分类视角</h2>
+      <div class="rule"></div>
+      <p class="lead" style="margin-bottom:14px;">同一批标签可从三个正交视角组织。其中<b>「加工层级」是最核心的组织主线</b> —— 它刚好把六大方法串了起来。</p>
+      <div class="cols" style="gap:22px;">
+        <div>
+          <div class="blockh">视角一 · 内容维度（讲的是什么）</div>
+          <div class="chips">
+            <span class="pill">身份属性</span><span class="pill">人口统计</span><span class="pill">行为</span>
+            <span class="pill">消费</span><span class="pill">偏好兴趣</span><span class="pill">生命周期</span>
+            <span class="pill">预测/模型</span><span class="pill">风险</span>
+          </div>
+          <div class="blockh" style="margin-top:20px;">视角三 · 治理属性（管得住）</div>
+          <ul class="clean">
+            <li><b>类目树</b>：域→类目→标签→标签值，防重复建设</li>
+            <li><b>静态 vs 动态</b>：性别静态；活跃度需刷新</li>
+            <li><b>置信度 / TTL</b>：预测标签带概率、有过期时间</li>
+            <li><b>覆盖率</b>：打上该标签的用户占比 —— 核心质量指标</li>
+          </ul>
+        </div>
+        <div>
+          <div class="blockh">视角二 · 加工层级（怎么来的）★主线</div>
+          <div class="pyr">
+            <div class="layer l1"><div class="lt">预测标签（高级）</div><div class="ld">监督7.1.4 · 序列7.1.5 ｜ 面向未来·带概率·成本最高</div></div>
+            <div class="layer l2"><div class="lt">模型/规则标签（中级）</div><div class="ld">规则7.1.1 · 聚类7.1.3 · NLP抽取7.1.6 ｜ 含业务判断</div></div>
+            <div class="layer l3"><div class="lt">事实标签（底层）</div><div class="ld">统计指标7.1.2 ｜ 客观·确定·量最大·成本最低</div></div>
+          </div>
+          <div class="keybar" style="margin-top:14px;font-size:15.5px;">事实标签讲<b>"发生了什么"</b>，模型/规则标签讲<b>"这是什么样的人"</b>，预测标签讲<b>"接下来可能发生什么"</b> —— 也是从易到难的建设顺序。</div>
+        </div>
+      </div>
+      <div class="pageno">10 / 16</div>
+    </section>
+
+    <!-- ============ P11 物业场景 ============ -->
+    <section class="slide">
+      <div class="methbadge"><span>04 · 场景标签 1/4</span></div>
+      <h2 class="head">物业场景<span class="en">标签对象是"房—户—人"</span></h2>
+      <div class="rule"></div>
+      <div class="keybar" style="margin-bottom:14px;"><b>场景特点</b>：强身份·低频·长周期（业主关系 5–20 年）；数据是履约副产品（缴费/工单/门禁）；<b>负向预警标签 ROI 最高</b>。</div>
+      <div class="cols">
+        <div>
+          <div class="blockh">常见标签（标注生成方法）</div>
+          <table>
+            <tr><th>类型</th><th>标签示例</th><th>方法</th></tr>
+            <tr><td>身份关系</td><td>业主/租户/多房大业主</td><td class="tag">规则</td></tr>
+            <tr><td>居住状态</td><td>自住/出租/长期空置</td><td class="tag">规则推断</td></tr>
+            <tr><td>缴费行为</td><td>按时/逾期/高风险欠费</td><td class="tag">统计+规则</td></tr>
+            <tr><td>服务需求</td><td>高报修频次/特殊关怀</td><td class="tag">统计+规则</td></tr>
+            <tr><td>投诉风险</td><td>投诉风险等级/情绪风险</td><td class="tag">预测+NLP</td></tr>
+          </table>
+        </div>
+        <div>
+          <div class="blockh">业务应用</div>
+          <ul class="clean">
+            <li><b>投诉预警</b>：风险等级+情绪+重复投诉 → 管家主动回访，防舆情。<span class="muted">物业最能证明 CDP 价值。</span></li>
+            <li><b>增值营销</b>：新交房→装修；有老人→养老；投资空置→托管</li>
+            <li><b>物业费催缴</b>：按风险分层温和/电话/上门</li>
+            <li><b>客服优先级</b>：大业主/高投诉风险优先接入</li>
+          </ul>
+          <div class="limit"><b>难点</b>：主数据常不准（换手/未备案）→ 第一步是 <b>OneID + 房户人关系治理</b>；门禁人脸高敏感，触达需合规。</div>
+        </div>
+      </div>
+      <div class="pageno">11 / 16</div>
+    </section>
+
+    <!-- ============ P12 商业场景 ============ -->
+    <section class="slide">
+      <div class="methbadge"><span>04 · 场景标签 2/4</span></div>
+      <h2 class="head">商业场景<span class="en">购物中心是"流量运营者"</span></h2>
+      <div class="rule"></div>
+      <div class="keybar" style="margin-bottom:14px;"><b>场景特点</b>：消费数据间接残缺（渗透率仅 20–40%）；<b>"到访/客流"是一等公民，消费明细是奢侈品</b>；多品牌多业态混合。</div>
+      <div class="cols">
+        <div>
+          <div class="blockh">常见标签（标注生成方法）</div>
+          <table>
+            <tr><th>类型</th><th>标签示例</th><th>方法</th></tr>
+            <tr><td>消费层级</td><td>钻石/白金/黄金/普通</td><td class="tag">统计+RFM</td></tr>
+            <tr><td>行为客流</td><td>高频到访/沉睡/流失</td><td class="tag">统计+聚类</td></tr>
+            <tr><td>业态偏好</td><td>餐饮/影院/儿童/美妆</td><td class="tag">统计+聚类</td></tr>
+            <tr><td>价格敏感</td><td>必领券/券响应/券偏好</td><td class="tag">规则+预测</td></tr>
+            <tr><td>人群画像</td><td>有孩家庭/Z世代/精致妈妈</td><td class="tag">规则+聚类</td></tr>
+          </table>
+        </div>
+        <div>
+          <div class="blockh">业务应用</div>
+          <ul class="clean">
+            <li><b>精准发券</b>：偏好×价格敏感×生命周期组合发券，避免"高价值客户被过度打折"。<span class="muted">ROI 最直接。</span></li>
+            <li><b>会员分层权益</b>：钻石/白金差异化贵宾权益</li>
+            <li><b>客流运营</b>：沉睡唤醒券、错峰引流、停车-消费闭环</li>
+            <li><b>品牌招商分析</b>：客群报告作 to B 资产输出租户</li>
+          </ul>
+          <div class="limit"><b>难点</b>：消费打通率低、只知金额不知 SKU；WiFi 探针合规受限；需识别羊毛党（高核销≠高价值）。</div>
+        </div>
+      </div>
+      <div class="pageno">12 / 16</div>
+    </section>
+
+    <!-- ============ P13 文旅场景 ============ -->
+    <section class="slide">
+      <div class="methbadge"><span>04 · 场景标签 3/4</span></div>
+      <h2 class="head">文旅场景<span class="en">低频·强季节·家庭决策</span></h2>
+      <div class="rule"></div>
+      <div class="keybar" style="margin-bottom:14px;"><b>场景特点</b>：低频长周期（年到访 1–2 次，RFM 窗口按"年"）；强季节性；决策链长（买了≠来了，重核销）；<b>家庭/出行单元决策</b>；地理属性极强。</div>
+      <div class="cols">
+        <div>
+          <div class="blockh">常见标签（标注生成方法）</div>
+          <table>
+            <tr><th>类型</th><th>标签示例</th><th>方法</th></tr>
+            <tr><td>同行结构</td><td>亲子/情侣/三代/银发/独行</td><td class="tag">规则推断</td></tr>
+            <tr><td>复游周期</td><td>新客/首游未复/流失预警</td><td class="tag">统计+预测</td></tr>
+            <tr><td>出行偏好</td><td>出行半径/产品/住宿偏好</td><td class="tag">统计+聚类</td></tr>
+            <tr><td>时间季节</td><td>节假日型/预订提前期</td><td class="tag">统计+序列</td></tr>
+            <tr><td>地理属性</td><td>客源地/城市等级/足迹</td><td class="tag">事实/统计</td></tr>
+          </table>
+        </div>
+        <div>
+          <div class="blockh">业务应用</div>
+          <ul class="clean">
+            <li><b>复游召回</b>：首游未复+90天未到访触发召回券；淡季向"捡漏人群"推低价</li>
+            <li><b>联票套餐</b>：门票购买者推配套酒店、按足迹推未打卡景区</li>
+            <li><b>客流预测</b>：客源地+提前期+历史节假日 → 峰值预测、动态定价</li>
+            <li><b>家庭账户运营</b>：一人预订带动全家消费</li>
+          </ul>
+          <div class="limit"><b>要点</b>：RFM 按年设窗口、标签叠加时间维避免误判、在个人 OneID 之上再建<b>"家庭/出行单元"</b>关系 —— 否则亲子标签无从谈起。</div>
+        </div>
+      </div>
+      <div class="pageno">13 / 16</div>
+    </section>
+
+    <!-- ============ P14 跨业态 (亮点) ============ -->
+    <section class="slide">
+      <div class="methbadge"><span>04 · 场景标签 4/4</span><span class="depth">本研究最大亮点</span></div>
+      <h2 class="head">跨业态标签<span class="en">单系统做不出来的标签</span></h2>
+      <div class="rule"></div>
+      <p class="lead" style="margin-bottom:12px;">CDP 的差异化价值不在把各业态标签各自做好，而在把同一个人<b>三业态行为打通后</b>，产生单系统没有原料可算的标签 —— 这是 CDP 相对各业务系统各自建标签的核心卖点。</p>
+      <div class="cols">
+        <div>
+          <div class="blockh">打通前 vs 打通后</div>
+          <table>
+            <tr><th>能力</th><th>打通前</th><th>打通后 OneID</th></tr>
+            <tr><td>客户价值</td><td>只看单业态</td><td class="tag">集团总价值</td></tr>
+            <tr><td>人群识别</td><td>三个"陌生人"</td><td class="tag">完整生活画像</td></tr>
+            <tr><td>营销</td><td>本业态内触达</td><td class="tag">业主→文旅交叉</td></tr>
+            <tr><td>重复计数</td><td>一人当多人</td><td class="tag">一人一档</td></tr>
+          </table>
+          <div class="limit" style="margin-top:10px;"><b>前提</b>：One ID / YID 身份融合是一切价值的地基 —— 呼应会议规划"用手机号/身份证/微信ID 创建 YID"的第一阶段任务。</div>
+        </div>
+        <div>
+          <div class="blockh">跨业态标签 & 价值</div>
+          <ul class="clean">
+            <li><b>业态覆盖广度</b>：覆盖1/2/3业态；全业态生态核心用户</li>
+            <li><b>集团级价值</b>：Group LTV、钱包份额、贡献结构</li>
+            <li><b>业态迁移渗透</b>：业主→文旅消费者，交叉转化评分</li>
+            <li><b>生活方式画像</b>：房产+亲子票+母婴消费 → 家庭结构</li>
+          </ul>
+          <div class="keybar" style="margin-top:10px;font-size:15px;"><b>核心变现</b>：物业业主→文旅度假套餐（已知居住地+家庭结构，精准触达）；居住—消费—休闲<b>生活闭环</b>互相反哺。</div>
+        </div>
+      </div>
+      <div class="pageno">14 / 16</div>
+    </section>
+
+    <!-- ============ P15 User Embedding 原理 ============ -->
+    <section class="slide">
+      <div class="methbadge"><span>05 · 新范式 1/2</span><span class="depth">前沿 · 技术底座</span></div>
+      <h2 class="head">用户表征学习 / User Embedding<span class="en">不打标签，把用户编码成向量</span></h2>
+      <div class="rule"></div>
+      <p class="lead" style="margin-bottom:12px;">传统标签是"贴便签"（高价值/亲子/价格敏感）；表征走另一条路 —— 把一个用户压成一串数字（如 128 维向量）。<b>行为相似的人，向量也相近。</b></p>
+      <div class="steps" style="margin-bottom:14px;">
+        <div class="step"><div class="sn">原理 ①</div><div class="sh">行为→"词"</div><p>把行为序列当"一句话"，每个行为当一个词（item2vec）</p></div>
+        <div class="step"><div class="sn">②</div><div class="sh">编码器压成向量</div><p>Transformer 把序列压成定长向量 z</p></div>
+        <div class="step"><div class="sn">③</div><div class="sh">自监督训练</div><p>无需标注：掩码预测 / 对比学习（同一人靠近，不同人拉远）</p></div>
+      </div>
+      <div class="cols" style="flex:none;">
+        <div>
+          <div class="blockh">每一维可解释吗？—— 类比 RGB 颜色</div>
+          <p class="small">单看第 37 维 = 0.82 <b>没有含义</b>；但整体有意义：<b>距离有意义</b>（相近=行为相似）、<b>方向有意义</b>（沿某方向"越来越亲子化"）。深红 (139,0,0) 问"第一维139啥意思"无意义，但它和大红近、和天蓝远。</p>
+        </div>
+        <div>
+          <div class="blockh">两篇工业界重点</div>
+          <p class="small"><b>LURM（阿里 KDD23）</b>：编码<b>全生命周期</b>超长行为；<b>多锚点</b>——一个用户拆成多个侧面向量（既是业主又逛商场又带娃），任务无关通用表征。<br>
+          <b>UUM（Snapchat SIGIR25）</b>：跨域向量作增量特征，生产 A/B 验证有效。</p>
+        </div>
+      </div>
+      <div class="keybar" style="margin-top:12px;font-size:15px;">一句话：标签是"人为规定的少数维度"，表征是"数据自己学出的几百维" —— <b>信息更密、更自动，代价是不可逐维解释</b>（同一枚硬币两面）。</div>
+      <div class="pageno">15 / 16</div>
+    </section>
+
+    <!-- ============ P16 User Embedding 用法 + 配合 ============ -->
+    <section class="slide">
+      <div class="methbadge"><span>05 · 新范式 2/2</span></div>
+      <h2 class="head">向量怎么用 & 怎么和标签配合<span class="en">enrich, not replace</span></h2>
+      <div class="rule"></div>
+      <div class="cols w6040">
+        <div>
+          <div class="blockh">怎么用：向量是给"机器"用的零件</div>
+          <table>
+            <tr><th>用法</th><th>佳兆业例子</th></tr>
+            <tr><td class="tag">算相似→找人</td><td>给一批高价值业主，找"最像的人"（Lookalike，免定义规则）</td></tr>
+            <tr><td class="tag">喂模型→预测</td><td>同一向量喂给复游/投诉/车位三个小模型</td></tr>
+            <tr><td class="tag">聚类→发现人群</td><td>对业主向量聚类，发现"高频商业+爱出游"天然人群</td></tr>
+          </table>
+          <div class="keybar" style="margin-top:12px;font-size:15px;"><b>标签负责"给人看"，向量负责"给机器算"</b> —— 分工而非替代。展示层仍是人群包/分数/群名。</div>
+        </div>
+        <div>
+          <div class="blockh">怎么配合：特征拼接（UUM 姿态）</div>
+          <p class="small muted" style="margin-bottom:4px;">现有物业投诉预警模型的输入：</p>
+          <div class="vecrow">
+            <span class="chip">报修次数</span><span class="chip">是否欠费</span><span class="chip">RFM分层</span><span class="chip">家庭结构</span>
+            <span style="color:var(--accent);font-weight:700;">+</span>
+            <span class="chip v">z₁</span><span class="chip v">z₂</span><span class="chip v">…</span><span class="chip v">z₂₅₆</span>
+          </div>
+          <p class="small" style="margin-top:8px;"><b>原标签原样保留</b>（可解释、供展示）；追加的向量里编码了这人在<b>商业、文旅</b>的跨业态行为 —— 即使物业侧特征相同，模型也能判得更准。</p>
+          <div class="limit"><b>落地路线</b>：先用打通后跨业态行为训一版向量 → 当额外特征接进现有模型 → 跑 A/B，有增量就留。<b>不推翻、风险可控。</b> 属<b>中后期</b>亮点（依赖数据规模与打通）。</div>
+        </div>
+      </div>
+      <div class="foot">佳兆业 CDP · 打标签算法探索 · 2026.07</div>
+      <div class="pageno">16 / 16</div>
+    </section>
+
+  </div>
+</div>
+<div id="hint">← → / 空格 翻页 &nbsp;·&nbsp; Home 回首页</div>
+<script>
+const stage=document.getElementById('stage');
+function resize(){
+  const s=Math.min(window.innerWidth/1280, window.innerHeight/720);
+  stage.style.transform='scale('+s+')';
+}
+window.addEventListener('resize',resize);resize();
+const slides=[...document.querySelectorAll('.slide')];
+let cur=0;
+const prog=document.getElementById('progress');
+function show(i){
+  cur=Math.max(0,Math.min(slides.length-1,i));
+  slides.forEach((s,k)=>s.classList.toggle('active',k===cur));
+  prog.style.width=((cur)/(slides.length-1)*100)+'%';
+}
+function next(){show(cur+1);}
+function prev(){show(cur-1);}
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown'){e.preventDefault();next();}
+  else if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();prev();}
+  else if(e.key==='Home'){show(0);}
+  else if(e.key==='End'){show(slides.length-1);}
+});
+stage.addEventListener('click',e=>{ if(e.clientX/window.innerWidth>0.5) next(); else prev(); });
+show(0);
+</script>
+</body>
+</html>
+

@@ -1,0 +1,28 @@
+{
+  "city": "Santa Barbara",
+  "snapshot_date": "2022-01-19",
+  "n_users": 130351,
+  "n_business": 3829,
+  "n_reviews": 269630,
+  "min_reviews": 1,
+  "columns": [
+    "user_id",
+    "city_review_count",
+    "last_review_date",
+    "first_review_date",
+    "avg_stars_given",
+    "useful_received",
+    "n_business_reviewed",
+    "recency_days",
+    "tenure_days",
+    "name",
+    "review_count_global",
+    "yelping_since",
+    "fans",
+    "elite_years",
+    "n_friends",
+    "average_stars_global",
+    "useful_sent",
+    "top_category"
+  ]
+}

@@ -1,0 +1,31 @@
+# === Raw datasets (too large for git) ===
+pre-test/0_data/raw/yelp/
+pre-test/0_data/raw/uci/
+
+# === Generated outputs (reproducible from code) ===
+pre-test/1_prep/user_table_Santa_Barbara.csv
+pre-test/2_labeling/out/*.csv
+pre-test/3_label_mgmt/labels.db
+
+# === Claude Code local config ===
+.claude/
+
+# === Python ===
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.venv/
+venv/
+env/
+
+# === OS files ===
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# === IDE ===
+.vscode/
+.idea/
+*.swp
+*.swo

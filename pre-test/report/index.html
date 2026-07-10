@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pre-test 汇总报告：公开数据集实测打标签方法与标签管理</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#f8f9fc;--surface:#ffffff;--surface-2:#f1f3f8;
+  --border:rgba(22,30,55,.09);--text-1:#1a1f36;--text-2:#4e566d;--text-3:#8b92a5;
+  --accent:#2563eb;--accent-2:#0891b2;--accent-3:#7c3aed;
+  --good:#10b981;--warn:#f59e0b;--bad:#ef4444;
+  --grad:linear-gradient(135deg,#2563eb,#0891b2);
+  --radius:12px;--shadow:0 4px 16px rgba(22,30,55,.06);
+}
+html,body{height:100%;font-family:'Inter','Noto Sans SC',sans-serif;background:#1a1f36;color:var(--text-1)}
+.deck{height:100%;position:relative;overflow:hidden}
+.slide{position:absolute;inset:0;display:none;flex-direction:column;justify-content:flex-start;
+  padding:56px 72px;background:var(--bg);overflow-y:auto}
+.slide.active{display:flex}
+.kicker{color:var(--accent);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;margin-bottom:12px}
+h1{font-size:52px;font-weight:800;line-height:1.1;letter-spacing:-.03em;margin-bottom:20px}
+h2{font-size:36px;font-weight:700;letter-spacing:-.02em;margin-bottom:24px}
+h3{font-size:18px;font-weight:700;margin-bottom:8px}
+h4{font-size:14px;font-weight:700;color:var(--text-2);margin-bottom:12px}
+.lede{font-size:16px;color:var(--text-2);max-width:680px;line-height:1.6}
+small{font-size:12px;color:var(--text-3)}
+ul{list-style:none;padding:0}
+ul li{position:relative;padding-left:16px;margin-bottom:6px;font-size:14px;color:var(--text-2);line-height:1.5}
+ul li::before{content:"";position:absolute;left:0;top:8px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+ul li.warn::before{background:var(--warn)}
+.tag{display:inline-block;padding:2px 8px;border-radius:5px;font-size:11px;font-weight:700;margin-left:8px}
+.tag.main{background:rgba(37,99,235,.12);color:var(--accent)}
+.tag.sub{background:rgba(8,145,178,.12);color:var(--accent-2)}
+
+/* Cover */
+.cover{justify-content:center}
+.cover-top{display:flex;justify-content:space-between;align-items:center;position:absolute;top:40px;left:72px;right:72px}
+.logo{font-weight:800;font-size:15px;color:var(--accent)}
+.date-chip{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--text-3);padding:6px 14px;background:var(--surface);border:1px solid var(--border);border-radius:6px}
+.cover-meta{display:flex;gap:24px;margin-top:28px;flex-wrap:wrap}
+.cover-meta span{font-size:12px;color:var(--text-3);padding:4px 12px;background:var(--surface);border:1px solid var(--border);border-radius:6px}
+
+/* Agenda */
+.agenda-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin-top:16px}
+.agenda-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:28px 22px;border-top:3px solid var(--border)}
+.agenda-card.accent{border-top-color:var(--accent)}
+.agenda-card.accent2{border-top-color:var(--accent-2)}
+.agenda-card .num{font-size:36px;font-weight:800;color:var(--text-3);margin-bottom:8px}
+.agenda-card .title{font-size:16px;font-weight:700;margin-bottom:6px}
+.agenda-card .desc{font-size:13px;color:var(--text-2);line-height:1.5}
+
+/* Two-col */
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-top:8px}
+.data-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px;margin-bottom:16px}
+.mini-table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+.mini-table th,.mini-table td{padding:6px 10px;border-bottom:1px solid var(--border);text-align:left}
+.mini-table th{font-weight:700;color:var(--text-3);font-size:11px;text-transform:uppercase}
+.mini-table .good{color:var(--good);font-weight:700}
+.mini-table .ok{color:var(--accent-2)}
+.mini-table .warn{color:var(--warn)}
+.mini-table .weak{color:var(--text-3)}
+
+/* Flow diagram */
+.flow-diagram{display:flex;align-items:center;justify-content:center;gap:12px;margin:24px 0;flex-wrap:wrap}
+.flow-node{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px 20px;text-align:center;font-size:13px;min-width:180px}
+.flow-node strong{display:block;font-size:18px;color:var(--accent);margin-top:4px}
+.flow-arrow{font-size:24px;color:var(--text-3)}
+.flow-result{text-align:center;margin:16px 0}
+.result-box{display:inline-block;background:var(--surface);border:2px solid var(--accent);border-radius:var(--radius);padding:14px 28px;font-size:14px}
+.insight-box{background:rgba(37,99,235,.06);border-left:3px solid var(--accent);border-radius:0 8px 8px 0;padding:14px 20px;margin-top:16px;font-size:13px;color:var(--text-2);line-height:1.6}
+.insight-box strong{color:var(--text-1)}
+
+/* KPI */
+.kpi-row{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:16px 0}
+.kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px;border-left:3px solid var(--accent)}
+.kpi .label{font-size:11px;text-transform:uppercase;color:var(--text-3);font-weight:600;letter-spacing:.06em}
+.kpi .value{font-size:36px;font-weight:800;margin:6px 0 4px;letter-spacing:-.02em}
+.kpi .note{font-size:12px;color:var(--text-2)}
+.kpi.alert{border-left-color:var(--bad)}
+.kpi.alert .value{color:var(--bad)}
+.kpi.green{border-left-color:var(--good)}
+
+/* Compare table */
+.cmp-table{width:100%;border-collapse:collapse;font-size:13px;margin-top:12px}
+.cmp-table th,.cmp-table td{padding:8px 12px;border-bottom:1px solid var(--border);text-align:left}
+.cmp-table th{background:var(--surface-2);font-weight:700;font-size:11px;text-transform:uppercase;color:var(--text-3)}
+.cmp-table td:first-child{font-weight:600}
+.highlight-row{background:rgba(37,99,235,.04)}
+
+/* Cards grid */
+.cards-3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:16px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px}
+.card h4{color:var(--accent);margin-bottom:6px}
+.card p{font-size:13px;color:var(--text-2);line-height:1.5}
+
+/* Process steps */
+.steps{display:flex;gap:12px;margin:20px 0;align-items:stretch}
+.step{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px;text-align:center;position:relative}
+.step::after{content:"→";position:absolute;right:-18px;top:50%;transform:translateY(-50%);font-size:18px;color:var(--text-3)}
+.step:last-child::after{display:none}
+.step .snum{font-size:24px;font-weight:800;color:var(--accent);margin-bottom:4px}
+
+/* Slide number */
+.deck::after{content:attr(data-current)" / "attr(data-total);position:fixed;bottom:20px;right:32px;font-size:11px;color:rgba(255,255,255,.5);font-family:'JetBrains Mono',monospace;z-index:999}
+</style>
+</head>
+<body>
+<div class="deck">
+
+<!-- Slide 1: Cover -->
+<section class="slide cover">
+<div class="cover-top">
+<div class="logo">CDP 打标签研究 · Pre-test</div>
+<div class="date-chip">2026-07-08</div>
+</div>
+<p class="kicker">阶段汇总报告</p>
+<h1>公开数据集实测<br>打标签方法与标签管理</h1>
+<p class="lede">在拿到企业真实数据前，用 Yelp + UCI Online Retail 跑通三类轻量方法 + 标签管理原型</p>
+<div class="cover-meta">
+<span>数据集：Yelp Open Dataset · UCI Online Retail</span>
+<span>方法：规则 / RFM / 聚类</span>
+<span>130,351 用户 · 715,819 条标签记录</span>
+</div>
+</section>
+
+<!-- Slide 2: Agenda -->
+<section class="slide">
+<p class="kicker">AGENDA</p>
+<h2>四阶段工作总览</h2>
+<div class="agenda-grid">
+<div class="agenda-card"><div class="num">0-1</div><div class="title">数据选型与准备</div><div class="desc">Yelp 主锚点 + UCI 补充<br>三表自洽切片 · 迷你 OneID</div></div>
+<div class="agenda-card accent"><div class="num">2</div><div class="title">三类打标签实测</div><div class="desc">规则 · RFM · 聚类<br>三个关键发现</div></div>
+<div class="agenda-card accent2"><div class="num">3</div><div class="title">标签管理</div><div class="desc">元数据 · 标签树 · SQLite 标签库<br>动态 TTL 演示</div></div>
+<div class="agenda-card"><div class="num">4</div><div class="title">结论与下一步</div><div class="desc">三大发现 · 组合关系<br>对接真实数据建议</div></div>
+</div>
+</section>
+
+<!-- Slide 3: Data Selection -->
+<section class="slide">
+<p class="kicker">阶段 0 · 数据选型</p>
+<h2>为什么选 Yelp + UCI 这个组合</h2>
+<div class="two-col">
+<div class="col-left">
+<div class="data-card">
+<h3>Yelp Open Dataset <span class="tag main">主锚点</span></h3>
+<ul>
+<li>15 万商户 · 699 万评论 · 13 年跨度</li>
+<li>5 张表 JOIN → 迷你 OneID 演示</li>
+<li>有品类、文本、社交关系</li>
+<li class="warn">⚠ 无消费金额 → M 需代理指标</li>
+</ul>
+</div>
+<div class="data-card">
+<h3>UCI Online Retail <span class="tag sub">补充</span></h3>
+<ul>
+<li>54 万笔交易 · 真实金额</li>
+<li>Quantity × UnitPrice = 真实 Monetary</li>
+<li>专补 Yelp 缺的 M，跑标准 RFM</li>
+</ul>
+</div>
+</div>
+<div class="col-right">
+<h4>覆盖矩阵（精简版）</h4>
+<table class="mini-table">
+<tr><th>能力</th><th>Yelp</th><th>UCI</th></tr>
+<tr><td>身份/属性标签</td><td class="good">✓✓</td><td class="weak">△</td></tr>
+<tr><td>RFM 的 R/F</td><td class="good">✓✓</td><td class="good">✓✓</td></tr>
+<tr><td>RFM 的 M（金额）</td><td class="warn">△代理</td><td class="good">✓✓</td></tr>
+<tr><td>偏好标签</td><td class="good">✓✓</td><td class="ok">✓</td></tr>
+<tr><td>多表打通/OneID</td><td class="good">✓✓</td><td class="weak">✗</td></tr>
+<tr><td>动态标签+时间窗</td><td class="good">✓✓</td><td class="good">✓✓</td></tr>
+</table>
+</div>
+</div>
+</section>
+
+<!-- Slide 4: Data Prep / OneID -->
+<section class="slide">
+<p class="kicker">阶段 1 · 数据准备</p>
+<h2>三表自洽切片 = 迷你 OneID</h2>
+<div class="flow-diagram">
+<div class="flow-node">business.json<br><small>筛 city=Santa Barbara</small><br><strong>3,829 商户</strong></div>
+<div class="flow-arrow">→</div>
+<div class="flow-node">review.json<br><small>流式扫，只留这些商户</small><br><strong>269,630 评论</strong></div>
+<div class="flow-arrow">→</div>
+<div class="flow-node">user.json<br><small>流式扫，只留这些用户</small><br><strong>130,351 用户</strong></div>
+</div>
+<div class="flow-result">
+<div class="result-box">
+<strong>用户级宽表</strong>：130,351 用户 × 18 列<br>
+<small>user_id 是统一主键 → 等价于佳兆业用 YID 打通"用户↔行为↔业态"</small>
+</div>
+</div>
+<div class="insight-box">
+<strong>关键发现：</strong>city_review_count 中位数 = 1，68% 用户仅评论 1 次<br>
+→ 典型文旅"低频游客"画像，直接影响后续 RFM 分箱策略
+</div>
+</section>
+
+<!-- Slide 5: Rule Labels -->
+<section class="slide">
+<p class="kicker">阶段 2a · 规则标签</p>
+<h2>人工规则：快速打底 + 冲突消解</h2>
+<div class="two-col">
+<div class="col-left">
+<h4>三类规则标签</h4>
+<div class="card" style="margin-bottom:12px"><h4>身份标签</h4><p>IF elite_years≥1 → 精英用户<br>IF fans≥50 → 社区KOC<br><strong>覆盖率 8.9%</strong></p></div>
+<div class="card" style="margin-bottom:12px"><h4>生命周期</h4><p>按 recency_days 阈值分档<br>≤1年活跃 / 1-3年沉睡 / &gt;3年流失<br><strong>66.7% 用户"流失"</strong>（游客特征）</p></div>
+<div class="card"><h4>价值分层</h4><p>多条规则同时命中时<br>由<strong>优先级消解</strong>裁定唯一档</p></div>
+</div>
+<div class="col-right">
+<h4>规则冲突消解演示</h4>
+<div class="kpi alert" style="margin-bottom:16px">
+<div class="label">同时命中≥2条规则的用户</div>
+<div class="value">2,837人</div>
+<div class="note">均由优先级裁定为唯一 value_tier</div>
+</div>
+<div class="insight-box">
+<strong>优先级消解</strong>：高影响力VIP(P1) > 资深贡献者(P2) > 本地活跃(P3)。<br>
+从低到高依次覆盖，最后留下的是最高优先级。<br><br>
+<strong>适用</strong>：CDP 建设早期快速打底，可解释、可审计。<br>
+<strong>局限</strong>：阈值拍脑袋、规则多了易冲突。
+</div>
+</div>
+</div>
+</section>
+
+<!-- Slide 6: RFM Core Finding -->
+<section class="slide">
+<p class="kicker">阶段 2b · RFM 标签</p>
+<h2>核心发现：低频数据下分位数分箱失效</h2>
+<div class="kpi-row">
+<div class="kpi alert"><div class="label">F=1 的用户占比</div><div class="value">68.3%</div><div class="note">大多数用户只评论过 1 次（游客）</div></div>
+<div class="kpi alert"><div class="label">F=1 用户被 qcut 劈到</div><div class="value">4 个档</div><div class="note">完全相同的用户得到不同分数 → 失去意义</div></div>
+<div class="kpi green"><div class="label">UCI 对照（F=1 占 34.4%）</div><div class="value">2 个档</div><div class="note">分布连续，劈裂问题轻得多</div></div>
+</div>
+<div class="insight-box" style="margin-top:20px">
+<strong>结论：分箱方法必须匹配数据分布</strong><br>
+• 低频长尾（文旅/地产游客）→ <strong>固定阈值分箱</strong>更稳：同值用户必得同分，边界业务可解释<br>
+• 高频连续交易（零售）→ 分位数分箱可行<br>
+• 呼应调研 7.2.3："文旅低频场景 RFM 按年设计、避免误判"
+</div>
+</section>
+
+<!-- Slide 7: RFM Results -->
+<section class="slide">
+<p class="kicker">阶段 2b · RFM 标签</p>
+<h2>两版 RFM 对照：代理 M vs 真实金额</h2>
+<div class="two-col">
+<div class="col-left">
+<h4>Yelp 版（固定阈值分箱）</h4>
+<table class="cmp-table">
+<tr><th>分层</th><th>人数</th><th>占比</th></tr>
+<tr><td>沉睡/流失</td><td>80,296</td><td>61.6%</td></tr>
+<tr><td>一般客户</td><td>24,758</td><td>19.0%</td></tr>
+<tr><td>新客/近期首单</td><td>11,965</td><td>9.2%</td></tr>
+<tr><td>流失预警(曾高价值)</td><td>5,425</td><td>4.2%</td></tr>
+<tr><td>潜力客户</td><td>5,202</td><td>4.0%</td></tr>
+<tr class="highlight-row"><td>忠诚高价值</td><td>1,969</td><td>1.5%</td></tr>
+<tr class="highlight-row"><td>冠军客户</td><td>736</td><td>0.6%</td></tr>
+</table>
+<p style="font-size:12px;color:var(--text-3);margin-top:8px">代理 M = useful_received（影响力）</p>
+</div>
+<div class="col-right">
+<h4>UCI 版（分位数分箱 · 真实金额）</h4>
+<table class="cmp-table">
+<tr><th>分层</th><th>人数</th><th>占比</th></tr>
+<tr><td>沉睡/流失</td><td>1,269</td><td>29.3%</td></tr>
+<tr class="highlight-row"><td>冠军客户</td><td>947</td><td>21.8%</td></tr>
+<tr><td>潜力客户</td><td>686</td><td>15.8%</td></tr>
+<tr><td>一般客户</td><td>417</td><td>9.6%</td></tr>
+<tr><td>忠诚高价值</td><td>416</td><td>9.6%</td></tr>
+<tr><td>新客/近期首单</td><td>310</td><td>7.1%</td></tr>
+<tr><td>流失预警</td><td>293</td><td>6.8%</td></tr>
+</table>
+<p style="font-size:12px;color:var(--text-3);margin-top:8px">M = Quantity × UnitPrice（真实金额）</p>
+</div>
+</div>
+</section>
+
+<!-- Slide 8: Clustering -->
+<section class="slide">
+<p class="kicker">阶段 2c · 聚类分群</p>
+<h2>发现：真实用户是连续谱系，无强自然簇</h2>
+<div class="two-col">
+<div class="col-left">
+<h4>轮廓系数随 K 单调下降</h4>
+<table class="cmp-table">
+<tr><th>K</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th></tr>
+<tr><td>轮廓系数</td><td><strong>0.333</strong></td><td>0.299</td><td>0.235</td><td>0.234</td><td>0.228</td></tr>
+</table>
+<div class="insight-box" style="margin-top:16px">
+<strong>这不是失败</strong>：说明用户行为是渐变的谱系而非泾渭分明的群。聚类应定位为<strong>探索/分层工具</strong>，K 的选择是"轮廓系数 vs 业务粒度"的权衡。
+</div>
+</div>
+<div class="col-right">
+<h4>业务视角 K=4（运营可用）</h4>
+<table class="cmp-table">
+<tr><th>群</th><th>命名</th><th>占比</th></tr>
+<tr><td>0</td><td>挑剔型用户</td><td>23.1%</td></tr>
+<tr><td>1</td><td>高影响力资深</td><td>12.7%</td></tr>
+<tr><td>2</td><td>资深沉睡</td><td>18.4%</td></tr>
+<tr><td>3</td><td>近期轻度</td><td>45.9%</td></tr>
+</table>
+<p style="font-size:12px;color:var(--text-3);margin-top:8px">算法给编号，命名靠人 → 聚类是探索工具不是判决工具</p>
+</div>
+</div>
+</section>
+
+<!-- Slide 9: DBSCAN + K-means comparison -->
+<section class="slide">
+<p class="kicker">阶段 2c · 聚类分群（续）</p>
+<h2>K-means vs DBSCAN：不同目的选不同算法</h2>
+<div class="two-col">
+<div class="col-left">
+<div class="card">
+<h4>K-means</h4>
+<p>需预设 K，每人必属一簇<br>适合做<strong>稳定分层</strong>（运营按群触达）<br>但会把离群用户强行并入某簇</p>
+</div>
+</div>
+<div class="col-right">
+<div class="card">
+<h4>DBSCAN（eps=0.6）</h4>
+<p>无需预设 K，按密度成簇<br>本次发现 <strong>10 个簇 + 13,711 噪声点（33.2%）</strong><br>噪声 = 行为孤立的离群用户<br>→ 识别异常账号 / 超级KOL 的价值</p>
+</div>
+</div>
+</div>
+<div class="insight-box" style="margin-top:20px">
+<strong>选算法看目的</strong>：要稳定分层 → K-means；要抓离群/异常 → DBSCAN。<br>
+eps 越大越"宽容"（退化成1大簇），越小越"严格"（噪声增多）。参数敏感性是 DBSCAN 的核心注意点。
+</div>
+</section>
+
+<!-- Slide 10: Method Comparison -->
+<section class="slide">
+<p class="kicker">阶段 2 · 方法对比</p>
+<h2>三类方法效能对比表</h2>
+<table class="cmp-table" style="margin-top:16px">
+<tr><th>维度</th><th>规则</th><th>RFM</th><th>聚类</th></tr>
+<tr><td>运行耗时</td><td>最快（秒级）</td><td>快（秒级）</td><td>较慢（多次拟合）</td></tr>
+<tr><td>可解释性</td><td><strong>最高</strong>（IF-THEN）</td><td>高（R/F/M 清晰）</td><td>中（需人工命名）</td></tr>
+<tr><td>覆盖率</td><td>100%</td><td>100%</td><td>100% + 离群标记</td></tr>
+<tr><td>稳定性</td><td>高</td><td>高</td><td>中（依赖参数）</td></tr>
+<tr><td>主要价值</td><td>快速打底、身份/状态</td><td>价值分层、承上启下</td><td>发现隐藏人群</td></tr>
+<tr><td>主要坑</td><td>阈值拍脑袋、易冲突</td><td>分箱要匹配分布</td><td>无强簇时过度解读</td></tr>
+</table>
+<div class="insight-box" style="margin-top:20px">
+<strong>不是竞争，而是组合</strong>：RFM 分数 → 聚类的输入；聚类发现 → 规则的校准；规则 → 冷启动兜底。<br>
+先用低成本可解释方法打底，再逐层引入更自动的方法。
+</div>
+</section>
+
+<!-- Slide 11: Label Management Intro -->
+<section class="slide">
+<p class="kicker">阶段 3 · 标签管理</p>
+<h2>为什么一张宽表不够 → 两表设计</h2>
+<div class="two-col">
+<div class="col-left">
+<h4>宽表能回答</h4>
+<div class="card"><p>"某用户现在有哪些标签"</p></div>
+<h4 style="margin-top:16px">宽表回答不了</h4>
+<div class="card"><p>• 这个标签什么时候打的？会不会过期？<br>• 动态标签重算后旧值怎么处理？<br>• 某标签覆盖多少用户？属于哪个类目？<br>• 是谁、用什么方法生成的？可信度多高？</p></div>
+</div>
+<div class="col-right">
+<h4>两表设计（一对多）</h4>
+<div class="card" style="border-left:3px solid var(--accent)"><h4>label_meta（标签元数据）</h4><p>一行一个标签的"身份证"<br>label_id / 名称 / 类目 / 静态or动态 / TTL / 覆盖率 / 方法 / 置信度</p></div>
+<div style="text-align:center;color:var(--text-3);font-size:13px;margin:8px 0">↕ 按 label_id 关联</div>
+<div class="card" style="border-left:3px solid var(--accent-2)"><h4>user_labels（用户-标签值）</h4><p>一行一个"用户-标签-取值"<br>user_id / label_id / value / assigned_at / expire_at</p></div>
+<div class="kpi green" style="margin-top:12px"><div class="label">总记录数</div><div class="value">715,819</div><div class="note">8 个标签 × 130,351 用户</div></div>
+</div>
+</div>
+</section>
+
+<!-- Slide 12: Label Tree -->
+<section class="slide">
+<p class="kicker">阶段 3 · 标签树</p>
+<h2>6 域 × 2 级类目 → 防重复、可治理</h2>
+<div class="two-col">
+<div class="col-left" style="font-family:'JetBrains Mono',monospace;font-size:13px;line-height:2;color:var(--text-2)">
+<div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px">
+├─ <strong style="color:var(--text-1)">用户身份域</strong><br>
+│&nbsp;&nbsp; └─ 身份等级 → identity_label [静态]<br>
+├─ <strong style="color:var(--text-1)">用户价值域</strong><br>
+│&nbsp;&nbsp; └─ 价值分层 → value_tier / rfm_tier [动态·90d]<br>
+├─ <strong style="color:var(--text-1)">用户状态域</strong><br>
+│&nbsp;&nbsp; └─ 生命周期 → lifecycle [动态·30d]<br>
+├─ <strong style="color:var(--text-1)">用户偏好域</strong><br>
+│&nbsp;&nbsp; └─ 品类偏好 → top_category [静态]<br>
+├─ <strong style="color:var(--text-1)">用户行为域</strong><br>
+│&nbsp;&nbsp; └─ 探店行为 → is_local_explorer [动态·90d]<br>
+└─ <strong style="color:var(--text-1)">人群结构域</strong><br>
+&nbsp;&nbsp;&nbsp;&nbsp; └─ 行为分群 → kmeans_label [动态·180d]
+</div>
+</div>
+<div class="col-right">
+<h4>结论：标签树需要，但轻量即可</h4>
+<ul><li>价值在防重复 + 按类目批量治理</li><li>用 label_meta 的 category_l1/l2 承载</li><li>需要时从元数据自动渲染成树视图</li><li>不必建专门的树数据库系统</li></ul>
+<h4 style="margin-top:20px">迁移佳兆业</h4>
+<ul><li>一级域 → 文商旅 / 物业 / 跨业态</li><li>标签膨胀后，类目可扩到三级</li><li>结构不变，只是枝叶增多</li></ul>
+</div>
+</div>
+</section>
+
+<!-- Slide 13: Dynamic TTL -->
+<section class="slide">
+<p class="kicker">阶段 3 · 动态标签 + TTL</p>
+<h2>不重算的代价：99.6% 活跃用户已漂移</h2>
+<div class="kpi-row">
+<div class="kpi alert"><div class="label">+365天不重算 lifecycle</div><div class="value">99.6%</div><div class="note">原"活跃"用户已滑出活跃</div></div>
+<div class="kpi"><div class="label">+30天时已过期标签</div><div class="value">28.6%</div><div class="note">lifecycle (TTL=30) 首批全部失效</div></div>
+<div class="kpi"><div class="label">+180天</div><div class="value">100%</div><div class="note">所有动态标签失效</div></div>
+</div>
+<div class="steps" style="margin-top:24px">
+<div class="step"><div class="snum">1</div><strong>打标</strong><br><small>assigned_at</small></div>
+<div class="step"><div class="snum">2</div><strong>到期</strong><br><small>expire_at</small></div>
+<div class="step"><div class="snum">3</div><strong>删旧</strong><br><small>DELETE</small></div>
+<div class="step"><div class="snum">4</div><strong>重算</strong><br><small>新日期重算</small></div>
+<div class="step"><div class="snum">5</div><strong>写回</strong><br><small>INSERT 新值</small></div>
+</div>
+<div class="insight-box"><strong>TTL 的意义</strong>：从机制上杜绝"用上周的活跃标签驱动今天营销"。定期刷新是动态标签的生命线。</div>
+</section>
+
+<!-- Slide 14: Static vs Dynamic -->
+<section class="slide">
+<p class="kicker">阶段 3 · 管理策略</p>
+<h2>静态 vs 动态：TTL 按变化速度分档</h2>
+<table class="cmp-table" style="margin-top:12px">
+<tr><th>标签</th><th>类型</th><th>TTL</th><th>刷新</th><th>理由</th></tr>
+<tr><td>identity_label</td><td>静态</td><td>长期</td><td>每月</td><td>历史累积，短期不变</td></tr>
+<tr><td>top_category</td><td>静态</td><td>长期</td><td>每季</td><td>偏好变化慢</td></tr>
+<tr class="highlight-row"><td>lifecycle</td><td>动态</td><td><strong>30天</strong></td><td>每月</td><td>最敏感（R 漂移快）</td></tr>
+<tr><td>value_tier / rfm_tier</td><td>动态</td><td>90天</td><td>每季</td><td>季度变化</td></tr>
+<tr><td>kmeans_label</td><td>动态</td><td>180天</td><td>每半年</td><td>结构变化慢</td></tr>
+</table>
+<div class="insight-box" style="margin-top:20px"><strong>定 TTL 原则</strong>：TTL ≈ 标签值实质变化的时间尺度。宁短勿长——短了多算一次（成本低），长了用错数据（代价高）。</div>
+</section>
+
+<!-- Slide 15: Conclusions -->
+<section class="slide">
+<p class="kicker">结论与下一步</p>
+<h2>三大发现 + 对接建议</h2>
+<div class="cards-3">
+<div class="card"><h4>发现一</h4><p><strong>低频长尾让分位数分箱失效</strong><br>F=1 占 68.3% 被任意劈到 4 档<br>文旅/地产 → 固定阈值更稳</p></div>
+<div class="card"><h4>发现二</h4><p><strong>真实用户无强自然簇</strong><br>轮廓系数单调下降<br>聚类是探索工具不是判决工具</p></div>
+<div class="card"><h4>发现三</h4><p><strong>不重算 = 说谎</strong><br>+365天 99.6% 活跃已过时<br>TTL 从机制上杜绝陈旧标签</p></div>
+</div>
+<div class="two-col" style="margin-top:24px">
+<div class="col-left">
+<h4>方法组合关系</h4>
+<ul><li>RFM → 聚类输入（承上启下）</li><li>聚类 → 校准规则阈值</li><li>规则 → 冷启动兜底</li><li>先低成本 → 再逐层自动化</li></ul>
+</div>
+<div class="col-right">
+<h4>对接真实数据建议</h4>
+<ul><li>RULES 区 / 分箱边界 → 改阈值即迁移</li><li>多表 JOIN → 等价 YID 打通</li><li>代理 M → 对应消费残缺用客流代理</li><li>标签库 schema → 直接对接数仓</li></ul>
+</div>
+</div>
+</section>
+
+</div>
+<script>
+const slides=document.querySelectorAll('.slide');let cur=0;
+function go(i){i=Math.max(0,Math.min(slides.length-1,i));slides[cur].classList.remove('active');cur=i;slides[cur].classList.add('active');location.hash='/'+(i+1)}
+slides[0].classList.add('active');
+document.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key===' ')go(cur+1);else if(e.key==='ArrowLeft')go(cur-1);else if(e.key==='Home')go(0);else if(e.key==='End')go(slides.length-1)});
+if(location.hash){const m=location.hash.match(/\/(\d+)/);if(m)go(parseInt(m[1])-1)}
+</script>
+</body>
+</html>
